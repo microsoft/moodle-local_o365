@@ -70,6 +70,8 @@ class update_onenoteassignment extends external_api {
     public static function assignment_update($data) {
         global $DB;
 
+        \local_o365\utils::require_features_enabled();
+
         $params = self::validate_parameters(self::assignment_update_parameters(), ['data' => $data]);
         $params = $params['data'];
 
@@ -143,7 +145,9 @@ class update_onenoteassignment extends external_api {
                 throw new exception\sectionnotfound();
             }
 
-            moveto_module($module, $section);
+            // Newer Moodle versions require the module name, which the plain course_modules record does not have.
+            $cm = get_coursemodule_from_id('assign', $module->id, $course->id, false, MUST_EXIST);
+            moveto_module($cm, $section);
         }
 
         $modinfo = utils::get_assignment_return_info($module->id, $course->id);

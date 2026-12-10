@@ -35,6 +35,7 @@ use local_o365\adminsetting\serviceresource;
 use local_o365\adminsetting\toollink;
 use local_o365\adminsetting\coursesync;
 use local_o365\adminsetting\usersyncgroupfilter;
+use local_o365\adminsetting\rolesyncmapping;
 use local_o365\adminsetting\usersynccreationrestriction;
 use local_o365\adminsetting\team_type_custom_id;
 use local_o365\feature\coursesync\main;
@@ -71,6 +72,9 @@ if ($PAGE->has_set_url() && $PAGE->url->get_param('section') === 'local_o365_syn
     redirect($newurl);
 }
 
+// Send the site admin to the Setup page to verify the setup again, after saving a setting that made the previous results invalid.
+auth_oidc_redirect_to_verifysetup();
+
 if (!$PAGE->requires->is_head_done()) {
     $PAGE->requires->jquery();
 }
@@ -88,14 +92,32 @@ foreach ($courseroles as $courserole) {
 
 if ($hassiteconfig) {
     // Create the top-level folder for all Microsoft 365 integration settings pages.
+    // While no IdP type is chosen ("Not connected"), only the Setup page is shown. The other pages stay registered, so
+    // their default settings are still saved on installation and do not show up as new settings once connected.
+    $notconnected = !auth_oidc_is_idp_type_configured();
+
     $o365folder = new admin_category('local_o365_folder', new lang_string('pluginname', 'local_o365'));
     $ADMIN->add('localplugins', $o365folder);
 
     // SETUP PAGE
     // The section ID 'local_o365' is preserved for backward compatibility with
-    // existing links (e.g. from auth_oidc_reset_app_tokens callback).
+    // existing links (e.g. from auth_oidc_get_verifysetup_url()).
     $settings = new admin_settingpage('local_o365', get_string('settings_header_setup', 'local_o365'));
     $ADMIN->add('local_o365_folder', $settings);
+
+    // Microsoft Entra External ID tenants have no Microsoft 365 services, so only an explanation is shown.
+    if (auth_oidc_is_entra_external_id()) {
+        $settings->add(new admin_setting_heading(
+            'local_o365_features_disabled_external_id',
+            '',
+            html_writer::div(get_string('features_disabled_external_id', 'local_o365'), 'alert alert-info')
+        ));
+
+        // The page is already added to the folder above, so Moodle must not register it again, as it does with $settings.
+        $settings = null;
+
+        return;
+    }
 
     if (empty($install)) {
         $settings->add(new admin_setting_heading('local_o365_nav', '', local_o365_get_settings_nav_html('local_o365')));
@@ -188,9 +210,11 @@ if ($hassiteconfig) {
     // Remaining pages are only registered outside of install mode.
     if (empty($install)) {
         // USER SYNC SETTINGS PAGE.
-        $usersyncsettings = new admin_settingpage(
+        $usersyncsettings = new \auth_oidc\adminsetting\auth_oidc_admin_settingpage(
             'local_o365_usersync',
-            get_string('settings_header_usersync', 'local_o365')
+            get_string('settings_header_usersync', 'local_o365'),
+            'moodle/site:config',
+            $notconnected
         );
         $ADMIN->add('local_o365_folder', $usersyncsettings);
         $usersyncsettings->add(new admin_setting_heading(
@@ -223,17 +247,6 @@ if ($hassiteconfig) {
         $desc = new lang_string('settings_fieldmap_details', 'local_o365', $oidcsettingspageurl->out(false));
         $usersyncsettings->add(new auth_oidc_admin_setting_label('local_o365/fieldmap', $label, $desc, null));
 
-        // User suspension / deletion running time.
-        $label = new lang_string('settings_suspend_delete_running_time', 'local_o365');
-        $desc = new lang_string('settings_suspend_delete_running_time_desc', 'local_o365');
-        $usersyncsettings->add(new admin_setting_configtime(
-            'local_o365/usersync_suspension_h',
-            'usersync_suspension_m',
-            $label,
-            $desc,
-            ['h' => 2, 'm' => 30]
-        ));
-
         // Delay between suspending and deleting a user.
         $label = new lang_string('settings_usersync_delete_delay', 'local_o365');
         $desc = new lang_string('settings_usersync_delete_delay_desc', 'local_o365');
@@ -255,10 +268,50 @@ if ($hassiteconfig) {
             '0'
         ));
 
+        // ROLE SYNC SETTINGS PAGE.
+        $rolesyncsettings = new admin_settingpage(
+            'local_o365_rolesync',
+            get_string('settings_header_rolesync', 'local_o365')
+        );
+        $ADMIN->add('local_o365_folder', $rolesyncsettings);
+        $rolesyncsettings->add(new admin_setting_heading(
+            'local_o365_rolesync_nav',
+            '',
+            local_o365_get_settings_nav_html('local_o365_rolesync')
+        ));
+        $rolesyncsettings->add(new admin_setting_heading(
+            'local_o365_rolesync_intro',
+            '',
+            get_string(
+                'settings_rolesync_intro',
+                'local_o365',
+                (new url('/admin/settings.php', ['section' => 'auth_oidc_role_sync']))->out(false)
+            )
+        ));
+
+        // Group based role sync.
+        $rolesyncsettings->add(new admin_setting_heading(
+            'local_o365_rolesync_groupheading',
+            get_string('settings_rolesync_groupheading', 'local_o365'),
+            get_string('settings_rolesync_groupheading_desc', 'local_o365')
+        ));
+
+        // Group to role mapping.
+        $label = new lang_string('settings_rolesync_groupmap', 'local_o365');
+        $desc = new lang_string('settings_rolesync_groupmap_details', 'local_o365');
+        $rolesyncsettings->add(new rolesyncmapping('local_o365/rolesync_groupmap', $label, $desc));
+
+        // Remove roles that are no longer matched.
+        $label = new lang_string('settings_rolesync_revoke', 'local_o365');
+        $desc = new lang_string('settings_rolesync_revoke_details', 'local_o365');
+        $rolesyncsettings->add(new admin_setting_configcheckbox('local_o365/rolesync_revoke', $label, $desc, '1'));
+
         // COURSE SYNC SETTINGS PAGE.
-        $coursesyncsettings = new admin_settingpage(
+        $coursesyncsettings = new \auth_oidc\adminsetting\auth_oidc_admin_settingpage(
             'local_o365_coursesync',
-            get_string('settings_header_coursesync', 'local_o365')
+            get_string('settings_header_coursesync', 'local_o365'),
+            'moodle/site:config',
+            $notconnected
         );
         $ADMIN->add('local_o365_folder', $coursesyncsettings);
         $coursesyncsettings->add(new admin_setting_heading(
@@ -546,9 +599,11 @@ if ($hassiteconfig) {
         ));
 
         // ADVANCED SETTINGS PAGE.
-        $advancedsettings = new admin_settingpage(
+        $advancedsettings = new \auth_oidc\adminsetting\auth_oidc_admin_settingpage(
             'local_o365_advanced',
-            get_string('settings_header_advanced', 'local_o365')
+            get_string('settings_header_advanced', 'local_o365'),
+            'moodle/site:config',
+            $notconnected
         );
         $ADMIN->add('local_o365_folder', $advancedsettings);
         $advancedsettings->add(new admin_setting_heading(
@@ -757,9 +812,15 @@ if ($hassiteconfig) {
         ));
 
         // SCHOOL DATA SYNC (SDS) PAGE.
-        $sdssettings = new admin_settingpage(
+        // The page is always registered (like the other pages of this plugin, outside of the core install mode), so its
+        // default settings are saved when the plugin is installed or upgraded and do not show up as new settings once the
+        // site is connected and has an Education license. It is hidden from the admin tree and the tabs for sites that are
+        // not connected to Microsoft 365 or whose tenant has no Education license.
+        $sdssettings = new \auth_oidc\adminsetting\auth_oidc_admin_settingpage(
             'local_o365_sds',
-            get_string('settings_header_sds', 'local_o365')
+            get_string('settings_header_sds', 'local_o365'),
+            'moodle/site:config',
+            $notconnected || !local_o365_show_sds_tab()
         );
         $ADMIN->add('local_o365_folder', $sdssettings);
         if ($ADMIN->fulltree) {
@@ -967,9 +1028,11 @@ if ($hassiteconfig) {
         }
 
         // TEAMS PAGE.
-        $teamssettings = new admin_settingpage(
+        $teamssettings = new \auth_oidc\adminsetting\auth_oidc_admin_settingpage(
             'local_o365_teams',
-            get_string('settings_header_teams', 'local_o365')
+            get_string('settings_header_teams', 'local_o365'),
+            'moodle/site:config',
+            $notconnected
         );
         $ADMIN->add('local_o365_folder', $teamssettings);
         $teamssettings->add(new admin_setting_heading(
@@ -1044,9 +1107,11 @@ if ($hassiteconfig) {
 
         // MOODLE APP PAGE (conditional on feature flag).
         if (local_o365_show_teams_moodle_app_id_tab()) {
-            $moodleappsettings = new admin_settingpage(
+            $moodleappsettings = new \auth_oidc\adminsetting\auth_oidc_admin_settingpage(
                 'local_o365_moodle_app',
-                get_string('settings_header_moodle_app', 'local_o365')
+                get_string('settings_header_moodle_app', 'local_o365'),
+                'moodle/site:config',
+                $notconnected
             );
             $ADMIN->add('local_o365_folder', $moodleappsettings);
             if ($ADMIN->fulltree) {

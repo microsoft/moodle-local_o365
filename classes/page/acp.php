@@ -2308,7 +2308,7 @@ var local_o365_coursesync_all_set_feature = function(state) {
                 'debugmode',
                 'userrestrictions',
                 'userrestrictionscasesensitive',
-                'single_sign_off',
+                'single_logout',
                 'logouturi',
             ],
             'block_microsoft' => [
@@ -2342,7 +2342,6 @@ var local_o365_coursesync_all_set_feature = function(state) {
                 'disablegraphapi',
                 'odburl',
                 'usersynccreationrestriction',
-                'task_usersync_lastdelete',
                 'task_usersync_lastdeltatoken',
                 'unifiedapiactive',
                 'delete_group_on_course_deletion',
@@ -2559,7 +2558,7 @@ var local_o365_coursesync_all_set_feature = function(state) {
         }
 
         $apptokens = get_config('local_o365', 'apptokens');
-        $apptokens = $apptokens ? unserialize($apptokens, ['allowed_classes' => false]) : [];
+        $apptokens = $apptokens ? unserialize_array($apptokens) : [];
         $tokencount = is_array($apptokens) ? count($apptokens) : 0;
 
         $this->print_settings_page_header('local_o365_advanced', $this->title);

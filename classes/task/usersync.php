@@ -86,6 +86,9 @@ class usersync extends scheduled_task {
      * Do the job.
      */
     public function execute() {
+        if (\local_o365\utils::skip_task_for_idp_type()) {
+            return true;
+        }
         if (utils::is_connected() !== true) {
             $this->mtrace('Microsoft 365 not configured');
 
@@ -167,12 +170,12 @@ class usersync extends scheduled_task {
                 $this->mtrace('Error in full usersync: ' . $e->getMessage());
                 if (!empty($groupfilter)) {
                     $this->mtrace('');
-                    $this->mtrace('NOTE: Group filter is enabled (Group ID: ' . $groupfilter . ')');
+                    $this->mtrace('NOTE: Group filter is enabled (Group ID(s): ' . $groupfilter . ')');
                     $this->mtrace('This error may indicate:');
-                    $this->mtrace('  - The group ID is invalid or does not exist');
-                    $this->mtrace('  - The application does not have permission to access the group');
-                    $this->mtrace('  - The group was deleted or the ID changed');
-                    $this->mtrace('Please verify the group ID is correct and the application has the necessary permissions.');
+                    $this->mtrace('  - A group ID is invalid or does not exist');
+                    $this->mtrace('  - The application does not have permission to access a group');
+                    $this->mtrace('  - A group was deleted or its ID changed');
+                    $this->mtrace('Please verify the group IDs are correct and the application has the necessary permissions.');
                 }
                 utils::debug($e->getMessage(), __METHOD__, $e);
             }
@@ -192,12 +195,12 @@ class usersync extends scheduled_task {
                 $this->mtrace('Error in delta usersync: ' . $e->getMessage());
                 if (!empty($groupfilter)) {
                     $this->mtrace('');
-                    $this->mtrace('NOTE: Group filter is enabled (Group ID: ' . $groupfilter . ')');
+                    $this->mtrace('NOTE: Group filter is enabled (Group ID(s): ' . $groupfilter . ')');
                     $this->mtrace('This error may indicate:');
-                    $this->mtrace('  - The group ID is invalid or does not exist');
-                    $this->mtrace('  - The application does not have permission to access the group');
-                    $this->mtrace('  - The group was deleted or the ID changed');
-                    $this->mtrace('Please verify the group ID is correct and the application has the necessary permissions.');
+                    $this->mtrace('  - A group ID is invalid or does not exist');
+                    $this->mtrace('  - The application does not have permission to access a group');
+                    $this->mtrace('  - A group was deleted or its ID changed');
+                    $this->mtrace('Please verify the group IDs are correct and the application has the necessary permissions.');
                 }
                 utils::debug($e->getMessage(), __METHOD__, $e);
                 $this->mtrace('Resetting delta tokens.');

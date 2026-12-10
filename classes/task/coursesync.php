@@ -50,6 +50,9 @@ class coursesync extends scheduled_task {
      * @return bool|void
      */
     public function execute() {
+        if (\local_o365\utils::skip_task_for_idp_type()) {
+            return true;
+        }
         // Raise memory and time limits to handle large numbers of teams/groups.
         raise_memory_limit(MEMORY_HUGE);
         @set_time_limit(0);
@@ -72,10 +75,10 @@ class coursesync extends scheduled_task {
 
         // Cache education license status to avoid Graph API calls in settings page.
         try {
-            $educationlicensestatus = $graphclient->has_education_license();
+            $educationlicensestatus = $graphclient->has_education_license(true);
             set_config('education_license_cached', (int)$educationlicensestatus, 'local_o365');
         } catch (Exception $e) {
-            // If we can't determine license, leave the existing cache value.
+            // If we can't determine the license (e.g. temporary Graph API failure), keep the last successfully cached value.
             utils::debug('Could not determine education license status: ' . $e->getMessage(), __METHOD__);
         }
 
